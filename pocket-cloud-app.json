@@ -1,0 +1,31 @@
+{
+  "name": "disc-caster",
+  "displayName": "Disc Caster",
+  "version": "1.2.3",
+  "description": "Pop a DVD or CD into an optical drive host and cast it live to any TV, desktop, phone, or browser in the cluster — or rip to library",
+  "port": 8095,
+  "basePath": "/disc-caster",
+  "routePrefix": "/disc-caster",
+  "hostname": "disc-caster.local",
+  "healthPath": "/disc-caster/api/health",
+  "entry": "server.js",
+  "sharedLibs": [
+    "event-bus",
+    "media-core",
+    "app-kit",
+    "ui-kit"
+  ],
+  "defaultRole": "web",
+  "icon": "DC",
+  "color": "#f59e0b",
+  "defaultEnv": {
+    "PORT": "8095",
+    "BASE_PATH": "/disc-caster",
+    "STREAM_PORT": "8096",
+    "CLUSTER_AGENT_URL": "http://127.0.0.1:8080",
+    "MQTT_HOST": "127.0.0.1",
+    "MQTT_FALLBACK_HOST": "",
+    "MQTT_PORT": "1883",
+    "NODE_ENV": "production"
+  }
+}

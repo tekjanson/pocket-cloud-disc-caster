@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Disc Caster" />
+  <meta name="theme-color" content="#050811" />
+  <title>Disc Caster · Pocket Cloud</title>
+  <meta name="pc-base-path" content=__BASE_PATH__ />
+  <link rel="stylesheet" href="./shared-ui/tokens.css" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body data-dc-tab="cast">
+  <header class="topbar">
+    <div class="topbar-left">
+      <a class="back-link hide-mobile" href="/">&larr; Pocket Cloud</a>
+      <div class="brand">
+        <span class="badge">DC</span>
+        <div class="brand-text">
+          <h1 class="brand-title">Disc Caster</h1>
+          <div class="mob-sub mobile-only" id="mobSubWrap"><span class="dot idle" id="mobDiscDot"></span><span id="mobDiscSub">Checking drive...</span></div>
+        </div>
+      </div>
+      <span id="discPill" class="pill hide-mobile">Checking drive...</span>
+      <span id="streamPill" class="pill hide-mobile">Stream idle</span>
+      <span id="busPill" class="pill hide-mobile">Bus: Local</span>
+    </div>
+    <div class="controls-row pcu-u-d46224">
+      <button class="sec" onclick="loadState(true)" aria-label="Refresh Disc" type="button">&#x21BB; <span class="hide-mobile">Refresh Disc</span></button>
+      <button class="amber hide-mobile" id="ejectBtn" onclick="ejectDisc()" type="button">Eject Disc</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="toast" class="toast"></div>
+
+    <section class="card" data-dc-section="cast">
+      <div class="disc-hero">
+        <div>
+          <div id="discTitle" class="disc-title">Checking MacBook Pro SuperDrive...</div>
+          <div id="discMeta" class="disc-meta">Looking for DVD or Audio CD in optical drive</div>
+        </div>
+        <div class="controls-row pcu-u-d46224">
+          <button class="green" id="watchHereBtn" onclick="toggleWatchHere()" type="button">Watch Right Here</button>
+          <a id="m3uLink" class="btn sec hide-mobile" href="live.m3u">Open .m3u in VLC</a>
+          <a id="fullPlayerLink" class="btn sec" href="player" target="_blank" rel="noopener">Popout Player</a>
+          <button class="amber mobile-only" id="mobEjectBtn" onclick="ejectDisc()" type="button">Eject</button>
+        </div>
+      </div>
+
+      <div id="dvdControls" class="controls-row pcu-u-6b99de">
+        <label>
+          DVD Title
+          <select id="titleSelect" aria-label="title Select"></select>
+        </label>
+        <label>
+          Audio Language
+          <select id="audioSelect" aria-label="audio Select"></select>
+        </label>
+        <label>
+          Stream Mode
+          <select id="transcodeSelect" aria-label="transcode Select">
+            <option value="auto" selected>Auto (H.264 + HLS · Works Everywhere)</option>
+            <option value="on">Always Transcode (H.264)</option>
+            <option value="off">Direct MPEG-2 (Desktop VLC Only)</option>
+          </select>
+        </label>
+        <label>
+          Stream Quality
+          <div class="pcu-u-25b528">
+            <select id="bitrateSelect" onchange="updateBitrateButton()" aria-label="bitrate Select">
+              <option value="1500">Smooth · 1.5 Mbps</option>
+              <option value="2200" selected>Balanced · 2.2 Mbps (Recommended)</option>
+              <option value="3500">High · 3.5 Mbps</option>
+            </select>
+            <button id="applyBitrateBtn" class="sec pcu-u-6b99de" onclick="applyQualityBitrate()" type="button">Apply</button>
+          </div>
+        </label>
+      </div>
+
+      <div id="resumeBanner" class="resume-banner pcu-u-6b99de"></div>
+
+      <div id="inlinePlayerWrap" class="inline-player-wrap">
+        <div class="card-head pcu-u-fdf33f">
+          <strong id="inlinePlayerStatus">Starting browser stream...</strong>
+          <div class="controls-row pcu-u-d46224">
+            <button class="amber pcu-u-6b99de" id="inlineUnmuteBtn" onclick="unmuteInline()" type="button">Unmute Audio</button>
+            <button class="sec" onclick="closeInlinePlayer()" type="button">Hide Player</button>
+          </div>
+        </div>
+        <video id="inlineVideo" controls playsinline></video>
+        <audio id="inlineAudio" controls class="pcu-u-6b99de"></audio>
+      </div>
+    </section>
+
+    <section class="card pcu-u-6b99de" id="continueCard" data-dc-section="cast">
+      <div class="card-head">
+        <div>
+          <h2>Continue Watching &amp; Listening</h2>
+          <div class="muted">Cross-cluster resume bookmarks synced via Mosquitto MQTT.</div>
+        </div>
+      </div>
+      <div id="continueGrid" class="continue-grid"></div>
+    </section>
+
+    <section class="card" data-dc-section="targets">
+      <div class="card-head">
+        <div>
+          <h2>Force-Play On Any Cluster Display</h2>
+          <div class="muted">Click Play Here to wake and force-stream the disc onto any TV, desktop, tablet, or phone.</div>
+        </div>
+        <button class="red pcu-u-6b99de" id="stopAllBtn" onclick="control('stop-all')" type="button">Stop Playback &amp; Stream</button>
+      </div>
+
+      <div class="seg-bar mobile-only pcu-u-761d3a" id="targetGroupBar">
+        <button type="button" class="seg-btn active" onclick="setTargetGroup('all', this)">All</button>
+        <button type="button" class="seg-btn" onclick="setTargetGroup('tv', this)">TVs</button>
+        <button type="button" class="seg-btn" onclick="setTargetGroup('desktop', this)">Desktops</button>
+        <button type="button" class="seg-btn" onclick="setTargetGroup('android', this)">Phones</button>
+      </div>
+
+      <div id="targetsErrorBox" class="empty-msg pcu-u-ea6f93"></div>
+
+      <div class="target-group-block" data-tgroup="tv">
+        <h3>TV &amp; Media Boxes</h3>
+        <div id="tvTargets" class="targets-grid"><div class="muted">Loading cluster targets...</div></div>
+      </div>
+
+      <div class="target-group-block" data-tgroup="desktop">
+        <h3>Desktops, Laptops &amp; Tablets</h3>
+        <div id="desktopTargets" class="targets-grid"></div>
+      </div>
+
+      <div class="target-group-block" data-tgroup="android">
+        <h3>Phones (Android Cluster &mdash; Fullscreen Force-Play)</h3>
+        <div id="androidTargets" class="targets-grid"></div>
+      </div>
+    </section>
+
+    <section class="card" id="analyzerCard" data-dc-section="analyzer">
+      <div class="card-head">
+        <div>
+          <h2>Network &amp; Stream Performance Analyzer</h2>
+          <div class="muted">Measure Mac Wi-Fi, ping jitter, LAN TCP speed, Pi thermals, and live HLS segment health.</div>
+        </div>
+        <div class="controls-row pcu-u-d46224">
+          <select id="analyzerTargetSelect" aria-label="Analyzer Target">
+            <option value="">Default TV target</option>
+          </select>
+          <button id="analyzeNowBtn" onclick="runAnalyzer(false)" type="button">Analyze Now</button>
+          <button class="amber" id="analyzeSpeedBtn" onclick="runAnalyzer(true)" type="button">Run Speed Test</button>
+          <button class="sec" id="analyzeMonitorBtn" onclick="toggleAnalyzerMonitor()" type="button">Live Monitor (3s)</button>
+          <button class="sec" id="analyzeSmoothBtn" onclick="applyQualityBitrate(1500)" type="button">Apply 1.5 Mbps</button>
+        </div>
+      </div>
+
+      <div class="pcu-u-bbc056">
+        <span id="analyzerScorePill" class="score-pill warn">NOT SAMPLED</span>
+        <span id="analyzerSummary" class="muted">Click Analyze Now or Run Speed Test to inspect the MacBook &rarr; Pi link.</span>
+      </div>
+
+      <div id="analyzerIssues" class="issue-list"></div>
+
+      <div class="diag-grid">
+        <div class="diag-box">
+          <h4>Network Path</h4>
+          <div id="diagNet"></div>
+        </div>
+        <div class="diag-box">
+          <h4>MacBook Source</h4>
+          <div id="diagMac"></div>
+        </div>
+        <div class="diag-box">
+          <h4>Target Device</h4>
+          <div id="diagTarget"></div>
+        </div>
+        <div class="diag-box">
+          <h4>Trend Sparkline</h4>
+          <div class="spark-wrap">
+            <svg id="analyzerSpark" viewBox="0 0 260 76" preserveAspectRatio="none"></svg>
+          </div>
+          <div class="spark-legend">
+            <span class="pcu-u-68d981">&#9632; Ping ms</span>
+            <span class="pcu-u-6a6a23">&#9632; Jitter ms</span>
+            <span class="pcu-u-acd97a">&#9632; Stream Mbps</span>
+            <span id="sparkSamples">0 samples</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" data-dc-section="library">
+      <div class="card-head">
+        <h2>Rip Disc to Cluster Library</h2>
+        <a id="playlistLink" class="btn sec" href="playlist.m3u">Library .m3u Playlist</a>
+      </div>
+      <div class="controls-row">
+        <input id="ripName" type="text" placeholder="Optional Title / Album Name" aria-label="Optional Title / Album Name" />
+        <button class="amber" id="ripDvdBtn" onclick="startRip('dvd')" type="button">Rip DVD (Main Feature)</button>
+        <button onclick="startRip('cd', 'flac')" type="button">Rip Audio CD (FLAC)</button>
+        <button class="sec" onclick="startRip('cd', 'mp3')" type="button">Rip Audio CD (MP3)</button>
+      </div>
+      <div id="ripMeta" class="muted pcu-u-8a77e5"></div>
+      <pre id="ripLog" class="pcu-u-6b99de"></pre>
+
+      <h3>Ripped Media Library</h3>
+      <div id="libraryEmpty" class="muted">No ripped files yet in ~/MediaRips.</div>
+      <table id="libraryTable" class="pcu-u-6b99de">
+        <thead>
+          <tr>
+            <th>File</th>
+            <th>Size</th>
+            <th>Cast Target &amp; Actions</th>
+          </tr>
+        </thead>
+        <tbody id="libraryBody"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <footer id="nowPlaying" class="now-playing">
+    <div class="np-mobile-bar">
+      <div class="pcu-u-19fb48">
+        <div id="npMobTitle" class="pcu-u-b7354f">Now Playing</div>
+        <div id="npMobMeta" class="muted pcu-u-04349c"></div>
+      </div>
+      <div class="pcu-u-8cd7de">
+        <button class="sec xs" onclick="control('seek', { seconds: -30 })" type="button">-30s</button>
+        <button id="npMobPauseBtn" class="amber xs" onclick="toggleSourcePause()" type="button">&#9208;</button>
+        <button class="sec xs" onclick="control('seek', { seconds: 30 })" type="button">+30s</button>
+        <button id="npExpandBtn" class="sec xs" onclick="toggleNpExpand()" type="button">&#x2303;</button>
+      </div>
+    </div>
+    <div class="np-row">
+      <div>
+        <div id="npTitle" class="pcu-u-4aaa24">Now Playing</div>
+        <div id="npMeta" class="muted"></div>
+      </div>
+      <div class="controls-row pcu-u-d46224">
+        <button id="npRateBtn" class="sec" onclick="cycleRate()" type="button">Speed: 1x</button>
+        <label class="pcu-u-8a3afd">
+          Vol
+          <input id="volSlider" type="range" min="0" max="100" value="100" onchange="setVolume(this.value)" aria-label="vol Slider" />
+        </label>
+      </div>
+    </div>
+    <div id="scrubRow" class="scrub-row pcu-u-6b99de">
+      <span id="npElapsed">00:00:00</span>
+      <input id="seekSlider" type="range" min="0" max="100" value="0" aria-label="DVD Timeline Scrub" />
+      <span id="npTotal">00:00:00</span>
+    </div>
+    <div class="np-btns">
+      <button class="sec" onclick="control('chapter', { delta: -1 })" type="button">&#9198; Ch-</button>
+      <button class="sec" onclick="control('seek', { seconds: -120 })" type="button">&laquo; -2m</button>
+      <button class="sec" onclick="control('seek', { seconds: -30 })" type="button">&lsaquo; -30s</button>
+      <button class="sec" onclick="control('seek', { seconds: -10 })" type="button">&#8634; -10s</button>
+      <button id="npPauseBtn" class="amber" onclick="toggleSourcePause()" type="button">&#9208; Pause</button>
+      <button class="sec" onclick="control('seek', { seconds: 10 })" type="button">&#8635; +10s</button>
+      <button class="sec" onclick="control('seek', { seconds: 30 })" type="button">+30s &rsaquo;</button>
+      <button class="sec" onclick="control('seek', { seconds: 120 })" type="button">+2m &raquo;</button>
+      <button class="sec" onclick="control('chapter', { delta: 1 })" type="button">Ch+ &#9197;</button>
+      <button class="sec" onclick="control('restart-disc')" type="button">Restart</button>
+      <button class="red" onclick="control('stop-all')" type="button">&#9209; Stop</button>
+    </div>
+  </footer>
+
+  <nav class="bottom-nav" id="mobileBottomNav" aria-label="Mobile Navigation">
+    <button class="bnav-btn active" data-dc-nav="cast" onclick="setDcTab('cast')" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
+      <span>Disc</span>
+    </button>
+    <button class="bnav-btn" data-dc-nav="targets" onclick="setDcTab('targets')" type="button">
+      <span class="bnav-badge pcu-u-6b99de" id="mobTargetsBadge">0</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2" y="4" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="18" x2="12" y2="21"/></svg>
+      <span>Displays</span>
+    </button>
+    <button class="bnav-btn" data-dc-nav="library" onclick="setDcTab('library')" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      <span>Library</span>
+    </button>
+    <button class="bnav-btn" data-dc-nav="analyzer" onclick="setDcTab('analyzer')" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+      <span>Health</span>
+    </button>
+    <button class="bnav-btn" id="mobTabMore" onclick="openDcMoreSheet()" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+      <span>More</span>
+    </button>
+  </nav>
+
+  <div class="sheet-backdrop" id="dcMoreSheet" onclick="if(event.target===this) closeDcMoreSheet()">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="card-head pcu-u-761d3a">
+        <strong class="pcu-u-96b670">Disc Caster</strong>
+        <button class="sec xs" onclick="closeDcMoreSheet()" type="button">Done</button>
+      </div>
+      <div class="sheet-scroll">
+        <div class="sheet-section-lbl">Status</div>
+        <div class="sheet-row pcu-u-2a9295">
+          <span>Drive &amp; Stream</span>
+          <span class="muted" id="sheetStreamMeta">Idle</span>
+        </div>
+        <div class="sheet-row pcu-u-2a9295">
+          <span>Event Bus</span>
+          <span class="muted" id="sheetBusMeta">Local</span>
+        </div>
+        <div class="sheet-section-lbl">Actions &amp; Links</div>
+        <button class="sheet-row" onclick="closeDcMoreSheet(); loadState(true);" type="button">
+          <span>Refresh Disc Status</span>
+          <span class="muted">&rsaquo;</span>
+        </button>
+        <button class="sheet-row" id="sheetEjectBtn" onclick="closeDcMoreSheet(); ejectDisc();" type="button">
+          <span>Eject SuperDrive Disc</span>
+          <span class="muted">&rsaquo;</span>
+        </button>
+        <a class="sheet-row" id="sheetM3uLink" href="live.m3u">
+          <span>Open Live Stream (.m3u)</span>
+          <span class="muted">&nearr;</span>
+        </a>
+        <a class="sheet-row" id="sheetPlayerLink" href="player" target="_blank" rel="noopener">
+          <span>Popout Receiver Player</span>
+          <span class="muted">&nearr;</span>
+        </a>
+        <a class="sheet-row" id="sheetPlaylistLink" href="playlist.m3u">
+          <span>Library .m3u Playlist</span>
+          <span class="muted">&nearr;</span>
+        </a>
+        <a class="sheet-row" href="/">
+          <span>Pocket Cloud Cluster</span>
+          <span class="muted">&nearr;</  <script src="./shared-ui/dom.js"></script>
+  <script src="./app.js"></script> connectUiEvents();
+    loadState(false);
+  </script>
+</body>
+</html>

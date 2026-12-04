@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#050811" />
+  <title>Disc Player · Pocket Cloud</title>
+  <link rel="stylesheet" href="./player.css" />
+</head>
+<body>
+  <div class="stage" onclick="pokeHud()">
+    <video id="vid" controls playsinline autoplay muted></video>
+    <div id="audioBox" class="audio-box">
+      <span class="badge">POCKET CLOUD AUDIO CAST</span>
+      <h1 id="audioTitle" class="title">Waiting for disc stream...</h1>
+      <div id="audioStatus" class="pcu-u-0c4791">Connecting</div>
+    </div>
+    <audio id="aud" controls></audio>
+  </div>
+
+  <div id="unmuteOverlay" class="unmute-overlay">
+    <button class="primary unmute-btn" onclick="enableAudioAndFullscreen()" type="button">Tap to Enable Audio &amp; Fullscreen</button>
+  </div>
+
+  <div id="hud" class="hud">
+    <div>
+      <div id="hudTitle" class="pcu-u-4aaa24">Disc Caster Receiver</div>
+      <div id="hudSub" class="pcu-u-8b5bd1">Connecting...</div>
+    </div>
+    <div class="pcu-u-06307d">
+      <button onclick="sendSourceControl('seek', { seconds: -30 })" type="button">&laquo; -30s</button>
+      <button onclick="togglePause()" type="button">Play / Pause</button>
+      <button onclick="sendSourceControl('seek', { seconds: 30 })" type="button">+30s &raquo;</button>
+      <button class="primary" onclick="goFullscreen()" type="button">Fullscreen</button>
+      <button onclick="reloadStream()" type="button">Reload</button>
+    </div>
+  </div>
+
+  <script>
+    const BASE = String(__BASE_PATH__ || "").replace(/\/+$/, "");
+    const USE_BASE = BASE && (location.pathname === BASE || location.pathname.startsWith(BASE + "/"));
+    const PREFIX = USE_BASE ? BASE : "";
+    const qs = new URLSearchParams(location.search);
+    const DEVICE_ID = qs.get("device") || "browser";
+    let hlsInst = null;
+    let activeUrl = qs.get("url") || "";
+    let activeKind = qs.get("kind") || "video";
+    let activeMediaId = qs.get("mediaId") || null;
+    let activeStartAt = parseFloat(qs.get("startAt") || "0") || 0;
+    let hudTimer = null;
+
+    function apiUrl(p) {
+      return PREFIX + "/" + String(p || "").replace(/^\/+/, "");
+    }
+
+    function ensureHlsLib() {
+      return new Promise((resolve) => {
+        if (window.Hls) return resolve(true);
+        const s = document.createElement("script");
+        s.src = apiUrl("vendor/hls.min.js");
+        s.onload = () => resolve(Boolean(window.Hls));
+        s.onerror = () => resolve(false);
+        document.head.appendChild(s);
+      });
+    }
+
+    function pokeHud() {
+      const hud = document.getElementById("hud");
+      hud.classList.remove("hidden");
+      clearTimeout(hudTimer);
+      if (activeKind !== "audio") {
+        hudTimer = setTimeout(() => hud.classList.add("hidden"), 4500);
+      }
+    }
+
+    function goFullscreen() {
+      const el = document.documentElement;
+      if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+    }
+
+    function activeMedia() {
+      return activeKind === "audio" ? document.getElementById("aud") : document.getElementById("vid");
+    }
+
+    function normalizePlayUrl(rawUrl, kind) {
+      if (!rawUrl) return rawUrl;
+      if (kind === "audio" || /\.mp3(?:$|\?)/i.test(rawUrl)) {
+        return rawUrl.includes("/media/") ? rawUrl : apiUrl("live-audio");
+      }
+      if (/\/hls\/stream\.m3u8/i.test(rawUrl)) return apiUrl("hls/stream.m3u8");
+      return rawUrl;
+    }
+
+    async function playStream(rawUrl, title, kind, startAtSec = 0, mediaId = null) {
+      const url = normalizePlayUrl(rawUrl, kind);
+      if (!url) return;
+      activeUrl = url;
+      activeKind = kind || (url.endsWith(".mp3") || url.endsWith("live-audio") ? "audio" : "video");
+      if (mediaId) activeMediaId = mediaId;
+      document.getElementById("hudTitle").textContent = (title || "Disc Stream") + " (" + DEVICE_ID + ")";
+      document.getElementById("audioTitle").textContent = title || "Disc Audio";
+
+      const vid = document.getElementById("vid");
+      const aud = document.getElementById("aud");
+      const abox = document.getElementById("audioBox");
+
+      if (hlsInst) {
+        hlsInst.destroy();
+        hlsInst = null;
+      }
+      vid.pause();
+      aud.pause();
+
+      const applyStartOffset = (el) => {
+        if (startAtSec > 3 && !url.includes(".m3u8") && !url.includes("live-audio")) {
+          const onMeta = () => {
+            el.removeEventListener("loadedmetadata", onMeta);
+            try {
+              if (Number.isFinite(el.duration) && startAtSec < el.duration) {
+                el.currentTime = startAtSec;
+              }
+            } catch {}
+          };
+          el.addEventListener("loadedmetadata", onMeta);
+        }
+      };
+
+      if (activeKind === "audio") {
+        vid.style.display = "none";
+        aud.style.display = "block";
+        abox.classList.add("show");
+        applyStartOffset(aud);
+        aud.src = url;
+        aud.play().catch(() => document.getElementById("unmuteOverlay").classList.add("show"));
+        document.getElementById("hudSub").textContent = "Playing audio stream";
+        document.getElementById("audioStatus").textContent = url;
+      } else {
+        abox.classList.remove("show");
+        aud.style.display = "none";
+        vid.style.display = "block";
+        if (url.includes(".m3u8")) {
+          const ok = await ensureHlsLib();
+          if (ok && window.Hls && window.Hls.isSupported()) {
+            hlsInst = new window.Hls({
+              lowLatencyMode: false,
+              enableWorker: true,
+              liveSyncDurationCount: 2,
+              liveMaxLatencyDurationCount: 6,
+              maxBufferLength: 15,
+              backBufferLength: 30,
+              fragLoadingTimeOut: 15000,
+              manifestLoadingTimeOut: 15000,
+            });
+            hlsInst.on(window.Hls.Events.MANIFEST_PARSED, attemptUnmutedPlay);
+            hlsInst.on(window.Hls.Events.ERROR, (ev, data) => {
+              if (!data) return;
+              window.__hlsLastError = data.type + ":" + data.details + (data.fatal ? ":FATAL" : "");
+              if (data.fatal) {
+                if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+                  document.getElementById("hudSub").textContent = "Buffering HLS (" + data.details + ")...";
+                  hlsInst.startLoad();
+                } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+                  document.getElementById("hudSub").textContent = "Recovering decoder (" + data.details + ")...";
+                  hlsInst.recoverMediaError();
+                } else {
+                  document.getElementById("hudSub").textContent = "Reconnecting stream (" + data.details + ")...";
+                  setTimeout(() => reloadStream(), 2000);
+                }
+              }
+            });
+            hlsInst.loadSource(url);
+            hlsInst.attachMedia(vid);
+          } else if (vid.canPlayType("application/vnd.apple.mpegurl")) {
+            vid.src = url;
+            attemptUnmutedPlay();
+          }
+        } else {
+          applyStartOffset(vid);
+          vid.src = url;
+          attemptUnmutedPlay();
+        }
+        document.getElementById("hudSub").textContent = "Streaming " + url;
+      }
+      pokeHud();
+    }
+
+    function attemptUnmutedPlay() {
+      const m = activeMedia();
+      m.muted = false;
+      m.play().catch(() => {
+        m.muted = true;
+        m.play().catch(() => {});
+        document.getElementById("unmuteOverlay").classList.add("show");
+      });
+    }
+
+    function enableAudioAndFullscreen() {
+      document.getElementById("unmuteOverlay").classList.remove("show");
+      const m = activeMedia();
+      m.muted = false;
+      m.play().catch(() => {});
+      goFullscreen();
+    }
+
+    function togglePause() {
+      const m = activeMedia();
+      if (m.paused) m.play().catch(() => {});
+      else m.pause();
+    }
+
+    function sendSourceControl(action, extra) {
+      fetch(apiUrl("api/control"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.assign({ targetId: DEVICE_ID, action }, extra || {})),
+      }).catch(() => {});
+    }
+
+    function reloadStream() {
+      if (activeUrl) playStream(activeUrl, document.getElementById("hudTitle").textContent, activeKind);
+    }
+
+    async function ensureAndStartIdleStream() {
+      document.getElementById("hudSub").textContent = "Starting disc stream on MacBook...";
+      try {
+        const stRes = await fetch(apiUrl("api/state")).then((r) => r.json());
+        const d = stRes.disc || {};
+        if (!d.present) {
+          document.getElementById("hudSub").textContent = "No disc inserted in MacBook Pro";
+          return;
+        }
+        const sr = await fetch(apiUrl("api/stream/start"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            kind: d.kind,
+            title: d.selectedTitle || undefined,
+            transcode: true,
+            waitForHls: d.kind === "dvd",
+          }),
+        }).then((r) => r.json());
+        if (sr && sr.stream) {
+          const playUrl = d.kind === "cd" ? apiUrl("live-audio") : apiUrl("hls/stream.m3u8");
+          playStream(playUrl, d.label || "Disc Stream", d.kind === "cd" ? "audio" : "video");
+        }
+      } catch (err) {
+        document.getElementById("hudSub").textContent = "Stream error: " + err.message;
+      }
+    }
+
+    function connectEvents() {
+      const es = new EventSource(apiUrl("api/player/events?device=" + encodeURIComponent(DEVICE_ID)));
+      es.addEventListener("init", (e) => {
+        try {
+          const d = JSON.parse(e.data || "{}");
+          document.getElementById("hudSub").textContent = "Ready · Device=" + DEVICE_ID;
+          if (d.streamUrl) {
+            playStream(activeUrl || d.streamUrl, (d.activeCast && d.activeCast.mediaTitle) || "Disc Stream", activeKind);
+          } else if (!activeUrl) {
+            ensureAndStartIdleStream();
+          }
+        } catch {}
+      });
+      es.addEventListener("command", (e) => {
+        try {
+          const cmd = JSON.parse(e.data || "{}");
+          if (cmd.type === "play" && cmd.url) {
+            playStream(cmd.url, cmd.title, cmd.kind, Number(cmd.startAtSec || 0), cmd.mediaId || null);
+          } else if (cmd.type === "pause") {
+            togglePause();
+          } else if (cmd.type === "pause-set") {
+            const m = activeMedia();
+            if (cmd.paused) m.pause();
+            else m.play().catch(() => {});
+          } else if (cmd.type === "seek") {
+            const m = activeMedia();
+            if (typeof cmd.positionSec === "number" && Number.isFinite(cmd.positionSec)) {
+              m.currentTime = Math.max(0, cmd.positionSec);
+            } else if (typeof cmd.deltaSec === "number" && Number.isFinite(cmd.deltaSec)) {
+              m.currentTime = Math.max(0, Number(m.currentTime || 0) + cmd.deltaSec);
+            }
+          } else if (cmd.type === "seek-sync") {
+            const syncUrl = cmd.streamUrl || activeUrl;
+            if (syncUrl) playStream(syncUrl, document.getElementById("hudTitle").textContent, activeKind);
+          } else if (cmd.type === "stop") {
+            if (hlsInst) { hlsInst.destroy(); hlsInst = null; }
+            activeMedia().pause();
+            document.getElementById("hudSub").textContent = "Stopped";
+          } else if (cmd.type === "volume" && typeof cmd.volume === "number") {
+            activeMedia().volume = Math.max(0, Math.min(1, cmd.volume / 100));
+          }
+        } catch {}
+      });
+    }
+
+    setInterval(() => {
+      const m = activeMedia();
+      fetch(apiUrl("api/player/heartbeat"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          deviceId: DEVICE_ID,
+          mediaId: activeMediaId,
+          playing: Boolean(activeUrl) && !m.ended,
+          paused: Boolean(m.paused),
+          currentTime: Number(m.currentTime || 0),
+          duration: Number.isFinite(m.duration) ? m.duration : 0,
+          volume: Number(m.volume || 1),
+          muted: Boolean(m.muted),
+          title: document.getElementById("hudTitle").textContent,
+        }),
+      }).catch(() => {});
+    }, 2500);
+
+    connectEvents();
+    if (activeUrl) playStream(activeUrl, "Disc Stream", activeKind, activeStartAt, activeMediaId);
+  </script>
+</body>
+</html>

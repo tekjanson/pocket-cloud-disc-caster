@@ -1,0 +1,16 @@
+{
+  "name": "disc-caster",
+  "version": "1.2.3",
+  "private": false,
+  "description": "Pop a DVD or CD into an optical drive host and cast it live to any TV, desktop, phone, or browser in the Pocket Cloud cluster",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/verify.test.js"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tekjanson/pocket-cloud-disc-caster.git"
+  }
+}
